@@ -8,6 +8,7 @@ Two kinds of process get different access from the same code:
   Write key; creates any collection that has no live version, checks the rest.  
 
 """
+import psycopg
 
 from __future__ import annotations
 
@@ -17,10 +18,14 @@ from openai import OpenAI
 from qdrant_client import QdrantClient
 
 from config.settings import QdrantRole, Settings, load_settings
-from infra.clients import build_openai_client, build_qdrant_client
+from infra.clients import build_openai_client, build_postgres_connection, build_qdrant_client
 from rag.store.qdrant.schema import CollectionSpec, build_collection_specs
 from rag.store.qdrant.setup_collections import check_collection, setup_collections
+from rag.store.postgres.document_state import DocumentState
+from rag.store.postgres.source_state import SourceState
 
+from rag.ingestion.sources.source_catalog import SOURCE_CATALOG
+from rag.ingestion.state import DocumentStateInterface, SourceStateInterface
 
 @dataclass(frozen=True)
 class CorpusCollections:
@@ -45,6 +50,18 @@ class Services:
     qdrant: QdrantClient
     collections: CorpusCollections
 
+@dataclass(frozen=True)
+class IngestionServices:
+    """What an ingestion run needs: the shared services plus its Postgres state."""
+
+    services: Services                        # OpenAI, Qdrant (write key), collections
+    postgres: psycopg.Connection              # one connection, shared by both state objects
+    source_state: SourceStateInterface        # sources, pauses, cursors
+    document_state: DocumentStateInterface    # document records
+
+    def close(self) -> None:
+        """Close the Postgres connection; call when the run ends, even after an error."""
+        self.postgres.close()
 
 def build_app_services(settings: Settings | None = None, check_schema: bool = True) -> Services:
     """
@@ -60,17 +77,25 @@ def build_app_services(settings: Settings | None = None, check_schema: bool = Tr
     return services
 
 
-def build_ingestion_services(settings: Settings | None = None, first_version: str = "v1") -> tuple[Services, list[str]]:
+def build_ingestion_services(settings: Settings | None = None, first_version: str = "v1") -> tuple[IngestionServices, list[str]]:
     """
-    Services for ingestion jobs and admin commands -  write access to the corpus.
+    Services for ingestion jobs and admin commands: write access to the corpus and its state.
 
-    Creates and makes live any collection with no live version, and checks the
-    rest. Returns the services and a note for each version created.
+    Creates and makes live any collection with no live version, checks the rest,
+    and copies every declared source into corpus.sources. Returns the services
+    and a note for each version created.
     """
     services = _build(settings or load_settings(), QdrantRole.WRITE)
     notes = setup_collections(services.qdrant, services.collections.all, first_version=first_version)
-    return services, notes
-
+    postgres = build_postgres_connection(services.settings.postgres)
+    source_state = SourceState(postgres)
+    source_state.sync_sources([entry.definition for entry in SOURCE_CATALOG])
+    return IngestionServices(
+        services=services,
+        postgres=postgres,
+        source_state=source_state,
+        document_state=DocumentState(postgres),
+    ), notes
 
 def _build(settings: Settings, role: QdrantRole) -> Services:
     """Clients and collection specs for one role."""

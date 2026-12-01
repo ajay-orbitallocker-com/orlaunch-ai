@@ -1,0 +1,1 @@
+"""Wires each process: calls the component factories and hands each process its dependencies. Pipeline code never imports this package."""
