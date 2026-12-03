@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from rag.store.qdrant.collection_versions import get_live_versions
 from rag.store.qdrant.schema import DENSE_VECTOR, SPARSE_VECTOR, CollectionSpec
@@ -113,8 +113,11 @@ def _vector_problems(config, spec: CollectionSpec) -> list[str]:
             problems.append(f"dense distance is {dense.distance}, expected {spec.distance}")
 
     sparse_vectors = config.config.params.sparse_vectors or {}
-    if SPARSE_VECTOR not in sparse_vectors:
+    sparse = sparse_vectors.get(SPARSE_VECTOR)
+    if sparse is None:
         problems.append(f"missing sparse vector '{SPARSE_VECTOR}'")
+    elif sparse.modifier != models.Modifier.IDF:
+        problems.append(f"sparse vector '{SPARSE_VECTOR}' has modifier {sparse.modifier}, expected IDF")
 
     return problems
 

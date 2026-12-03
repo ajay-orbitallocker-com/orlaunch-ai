@@ -19,6 +19,7 @@ METADATA_INDEXES: dict[str, models.PayloadSchemaType] = {
     "entities": models.PayloadSchemaType.KEYWORD,
     "document_id": models.PayloadSchemaType.KEYWORD,   # find and clean up a document's chunks
     "parent_id": models.PayloadSchemaType.KEYWORD,
+    "processing_version": models.PayloadSchemaType.KEYWORD,   # find points made by an old chunker
     "extra.cpc_codes": models.PayloadSchemaType.KEYWORD,     # patents only
     "extra.cfr_section": models.PayloadSchemaType.KEYWORD,   # regulations only
     "published_at": models.PayloadSchemaType.DATETIME,

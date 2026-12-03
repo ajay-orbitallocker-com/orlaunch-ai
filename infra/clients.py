@@ -28,9 +28,10 @@ def build_qdrant_client( settings: QdrantSettings, role: QdrantRole, env: Enviro
 
     return QdrantClient(
         url=settings.url,
-        api_key=key.get_secret_value() if key is not None else None,  # None allowed in dev only
+        api_key=key.get_secret_value() if key is not None else None,
         timeout=settings.timeout_seconds,
         prefer_grpc=settings.prefer_grpc,
+        cloud_inference=True,   # send BM25 Documents to Qdrant; without this the client tries to embed locally
     )
 
 def build_postgres_connection(settings: PostgresSettings) -> psycopg.Connection:

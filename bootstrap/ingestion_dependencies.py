@@ -5,24 +5,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import psycopg
-from openai import OpenAI
 from qdrant_client import QdrantClient
 
 from config.settings import QdrantRole, Settings, load_settings
 from infra.clients import build_openai_client, build_postgres_connection, build_qdrant_client
 from rag.ingestion.sources.source_catalog import SOURCE_CATALOG
 from rag.ingestion.state import DocumentStateInterface, SourceStateInterface
+
 from rag.store.postgres.state_factory import build_ingestion_state
 from rag.store.qdrant.collection_factory import CorpusCollections, build_corpus_collections
 from rag.store.qdrant.setup_collections import setup_collections
 
+from rag.embedding.dense_embedder_interface import DenseEmbedder
+from rag.embedding.embedder_factory import build_dense_embedder
 
 @dataclass(frozen=True)
 class IngestionDependencies:
     """What an ingestion run is given at startup."""
 
     settings: Settings
-    openai: OpenAI
+    dense_embedder: DenseEmbedder              # chunks to dense vectors
     qdrant: QdrantClient                       # write key
     collections: CorpusCollections
     postgres: psycopg.Connection               # one connection, shared by both state objects
@@ -51,7 +53,7 @@ def build_ingestion_dependencies(settings: Settings | None = None, first_version
     source_state.sync_sources([entry.definition for entry in SOURCE_CATALOG])
     return IngestionDependencies(
         settings=settings,
-        openai=build_openai_client(settings.openai),
+        dense_embedder=build_dense_embedder(build_openai_client(settings.openai), settings.openai),
         qdrant=qdrant,
         collections=collections,
         postgres=postgres,
